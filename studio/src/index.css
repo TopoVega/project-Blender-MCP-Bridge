@@ -1,0 +1,16 @@
+/* 
+  studio/src/index.css
+  Global CSS for the Studio app.
+  This file is imported by main.jsx, which is the entry point for Vite.
+*/
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  height: 100%;
+}
