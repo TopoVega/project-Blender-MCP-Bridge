@@ -67,7 +67,22 @@ def resolve_path(args):
                 # Split off any existing extension to try others
                 root, _ = os.path.splitext(base_path)
 
-                for ext in [".exr", ".hdr", ".png", ".jpg", ".jpeg", ".tiff", ".tga"]:
+                for ext in [
+                    ".glb",
+                    ".gltf",
+                    ".stl",
+                    ".obj",
+                    ".3mf",
+                    ".fbx",
+                    ".png",
+                    ".jpg",
+                    ".jpeg",
+                    ".webp",
+                    ".exr",
+                    ".hdr",
+                    ".tiff",
+                    ".tga",
+                ]:
                     test_path = root + ext
                     # print(f"[DEBUG] Checking Extension: {test_path}")
                     if os.path.exists(test_path):

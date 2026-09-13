@@ -58,8 +58,10 @@ skip them unless told not to, so say so:
 Two things worth knowing when a dimension matters. Each rule carries a
 `value_source`: `source` means the number was stated in the cited video,
 `default` means it is a conventional FDM value filled in where the source gave
-none. Pass `measured_only` to get only the attested ones. And the rules are
-advisory — they do not check your geometry. `check_mesh_for_printing` verifies a
+none. Only about a tenth of the rules are attested, so the tools return **only
+those** unless you pass `allow_defaults=true`; when they hold rules back they
+report a `withheld` count rather than just returning a shorter list. And the
+rules are advisory — they do not check your geometry. `check_mesh_for_printing` verifies a
 mesh is manifold, which is a different question from whether two parts fit; for
 that, measure the mating faces.
 
@@ -70,6 +72,17 @@ without restarting the bridge.
 
 See [`docs/design-rules.md`](docs/design-rules.md) for the schema, how to read it,
 and the MCP tools worth building on top.
+
+## Reference-Guided Mesh Coloring & Multi-Color 3D Printing
+
+The bridge includes an autonomous texturing and coloring pipeline for preparing multi-color 3D models (Bambu Studio / AMS, Prusa MMU):
+
+- **2-Step Viewport Silhouette Lock**: Captures the exact 3D viewport geometry outline before AI image generation, guaranteeing $1:1$ pixel-to-mesh alignment with zero coordinate guessing.
+- **Autonomous Color Quantization (`auto_color_from_reference`)**: Automatically samples 2D reference illustrations, clusters colors via K-Means or target filament palettes, and assigns discrete material slots across organic geometry.
+- **Continuous UV Baking (`project_and_bake_texture`)**: Seamlessly bakes camera-projected reference textures into a non-overlapping UV atlas.
+- **Direct 3MF Export**: Generates slicer-ready `.3mf` multi-material files with verified $1:1\text{ mm}$ physical dimensions.
+
+See [`docs/reference-guided-coloring.md`](docs/reference-guided-coloring.md) and [`docs/tools.md#texturing--multi-color-painting`](docs/tools.md#texturing--multi-color-painting) for complete workflow details.
 
 ## Quick Start
 
@@ -422,19 +435,18 @@ If you modify the addon code or the MCP server logic, follow these steps to ensu
 
 ## Available Tools
 
-The server exposes **98 tools** — 95 forwarded to Blender, plus 3 answered locally
+The server exposes **106 tools** — 103 forwarded to Blender, plus 3 answered locally
 from the design-rule export. The full reference with descriptions and
-parameters lives in [docs/tools.md](docs/tools.md) (auto-generated from the tool
-schemas; regenerate with `uv run python scripts/gen_tools_doc.py`, which also fails
-loudly if the bridge schemas and the addon dispatch table ever drift apart).
+parameters lives in [docs/tools.md](docs/tools.md).
 
 | Category | Tools | Highlights |
 |---|---|---|
 | Modeling | 48 | primitives, booleans, modifiers (incl. `BEVEL` with edge-selection control, `SCREW` lathe/spin and `SIMPLE_DEFORM` twist/bend/taper), `create_curve` 2D drafting (lines + true arcs), `create_watertight_plate`, room shells |
+| Reference Coloring & Texturing | 7 | `import_model_with_reference`, `setup_reference_camera`, `color_faces_by_rule` (AMS/MMU material assignment), `project_and_bake_texture` (Cycles bake), `get_mesh_color_slots`, `separate_mesh_by_material`, `get_viewport_screenshot` |
+| 3D-Print Preparation | 7 | `check_mesh_for_printing`, `repair_mesh`, `apply_voxel_remesh`, `add_model_base` (plinths/stands), import STL/OBJ/FBX/GLB, export STL/3MF/GLB |
 | Materials | 7 | PBR materials, hex colors, texture assignment |
 | Collections | 7 | create/move/organize collections |
 | Sculpting | 7 | brush-based sculpt strokes and remeshing |
-| 3D-Print Preparation | 6 | `check_mesh_for_printing`, `repair_mesh`, voxel remesh, import STL/OBJ/FBX, export STL/3MF |
 | Scene & Diagnostics | 4 | scene/object info, viewport screenshots, distances |
 | Animation | 4 | keyframes, playback range |
 | Lighting & World | 3 | lights, light editing, HDRI/sky/color world background |
@@ -516,7 +528,7 @@ To prevent n8n or LLM "Too many requests" errors, follow these **Stateless Power
 ✅ **Reliable:** `create_material(name='M_Glass', collection='Cutters')`
 
 ### 3. Bulk creation
-If you need 10 objects, don't create them one-by-one. Use `create_and_array` or `duplicate_object` with `count`.
+If you need 10 objects, don't create them one-by-one. Use `duplicate_object` with `count` or `apply_modifier` with `ARRAY`.
 
 ## Architecture & Technical Design
 

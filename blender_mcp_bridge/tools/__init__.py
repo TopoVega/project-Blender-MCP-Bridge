@@ -14,6 +14,7 @@ from .printing import get_printing_tools
 from .rendering import get_rendering_tools
 from .scene import get_scene_tools
 from .sculpting import get_sculpting_tools
+from .texturing import get_texturing_tools
 
 
 def get_mcp_tools() -> list[types.Tool]:
@@ -31,4 +32,5 @@ def get_mcp_tools() -> list[types.Tool]:
     tools.extend(get_printing_tools())
     tools.extend(get_sculpting_tools())
     tools.extend(get_design_rule_tools())
+    tools.extend(get_texturing_tools())
     return tools

@@ -1,6 +1,6 @@
 # Examples
 
-Two recorded builds, kept here so you can see what the bridge actually does
+Three recorded builds, kept here so you can see what the bridge actually does
 without leaving the repo. Each is a `session.json` that replays on a fresh
 Blender scene:
 
@@ -8,6 +8,7 @@ Blender scene:
 |---|---|
 | [`cable_comb`](cable_comb/) | a two-part pin joint built to measured 3D-printing design rules |
 | [`stackable_bin`](stackable_bin/) | a parametric bin that nests into the one below it |
+| [`ducky_keychain`](ducky_keychain/) | multi-color 3MF character figurine with flat print bed base and through-hole keychain loop |
 
 ```bash
 # with the bridge running and Blender open

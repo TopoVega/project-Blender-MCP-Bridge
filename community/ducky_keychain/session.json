@@ -1,0 +1,336 @@
+{
+  "metadata": {
+    "name": "Multi-Color Rubber Ducky Keychain (2-Stage Build & Paint)",
+    "description": "Two-stage demonstration of 3D multi-color print preparation. Branch 1 procedurally models the ducky with a flat bed-adhesion base and through-hole keychain ring, exporting a raw monolithic STL. Branch 2 wipes the scene, imports that raw uncolored STL alongside a 2D turnaround reference image, performs topological part separation and reference color painting, and exports the final ready-to-print AMS 3MF."
+  },
+  "commands": [
+    {
+      "tool": "set_scene_units",
+      "arguments": {
+        "system": "METRIC",
+        "length_unit": "MILLIMETERS",
+        "scale": 0.001
+      },
+      "description": "[BRANCH 1: Model & Export STL] Set scene units to millimeters."
+    },
+    {
+      "tool": "delete_object",
+      "arguments": {
+        "pattern": "*"
+      },
+      "description": "[BRANCH 1: Model & Export STL] Wipe scene for a clean build."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Body",
+        "radius": 18.0,
+        "location": [0.0, 0.0, 14.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create base sphere for body."
+    },
+    {
+      "tool": "transform_object",
+      "arguments": {
+        "object_name": "Ducky_Body",
+        "scale": [1.0, 1.25, 0.85]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Scale body into teardrop figurine shape."
+    },
+    {
+      "tool": "apply_transforms",
+      "arguments": {
+        "object_names": ["Ducky_Body"],
+        "scale": true
+      },
+      "description": "[BRANCH 1: Model & Export STL] Apply scale transform before boolean cut."
+    },
+    {
+      "tool": "create_cube",
+      "arguments": {
+        "name": "Bottom_Cutter",
+        "location": [0.0, 0.0, -2.0],
+        "dimensions": [80.0, 80.0, 10.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create cutter box for flat bottom base."
+    },
+    {
+      "tool": "boolean_operation",
+      "arguments": {
+        "object_a": "Ducky_Body",
+        "object_b": "Bottom_Cutter",
+        "operation": "DIFFERENCE",
+        "solver": "EXACT"
+      },
+      "description": "[BRANCH 1: Model & Export STL] Cut wide flat bed-adhesion plane on body base."
+    },
+    {
+      "tool": "apply_all_modifiers",
+      "arguments": {
+        "object_name": "Ducky_Body"
+      },
+      "description": "[BRANCH 1: Model & Export STL] Bake boolean cut permanently into body mesh."
+    },
+    {
+      "tool": "delete_object",
+      "arguments": {
+        "object_name": "Bottom_Cutter"
+      },
+      "description": "[BRANCH 1: Model & Export STL] Remove cutter object."
+    },
+    {
+      "tool": "transform_object",
+      "arguments": {
+        "object_name": "Ducky_Body",
+        "location_offset": [0.0, 0.0, -3.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Ground flat base flush to Z=0 print bed."
+    },
+    {
+      "tool": "create_torus",
+      "arguments": {
+        "name": "Ducky_Keychain_Loop",
+        "location": [0.0, 24.0, 15.0],
+        "major_radius": 5.0,
+        "minor_radius": 2.0,
+        "rotation": [0.0, 90.0, 0.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create through-hole keychain ring on tail."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Head",
+        "radius": 13.0,
+        "location": [0.0, -3.5, 31.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create head sphere."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Wing_L",
+        "radius": 8.5,
+        "location": [-15.0, 2.0, 13.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create left wing sphere."
+    },
+    {
+      "tool": "transform_object",
+      "arguments": {
+        "object_name": "Ducky_Wing_L",
+        "scale": [0.35, 1.1, 0.7],
+        "rotation": [0.0, 12.0, -10.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Position and orient left wing."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Wing_R",
+        "radius": 8.5,
+        "location": [15.0, 2.0, 13.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create right wing sphere."
+    },
+    {
+      "tool": "transform_object",
+      "arguments": {
+        "object_name": "Ducky_Wing_R",
+        "scale": [0.35, 1.1, 0.7],
+        "rotation": [0.0, -12.0, 10.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Position and orient right wing."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Beak",
+        "radius": 7.0,
+        "location": [0.0, -14.5, 28.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create beak sphere."
+    },
+    {
+      "tool": "transform_object",
+      "arguments": {
+        "object_name": "Ducky_Beak",
+        "scale": [1.1, 1.35, 0.42],
+        "rotation": [8.0, 0.0, 0.0]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Flatten and angle beak bill forward."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Eye_L",
+        "radius": 2.0,
+        "location": [-6.0, -13.8, 33.5]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create left eye sphere."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Eye_R",
+        "radius": 2.0,
+        "location": [6.0, -13.8, 33.5]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create right eye sphere."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Pupil_L",
+        "radius": 0.7,
+        "location": [-5.6, -15.3, 34.4]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create left eye gloss reflection."
+    },
+    {
+      "tool": "create_sphere",
+      "arguments": {
+        "name": "Ducky_Pupil_R",
+        "radius": 0.7,
+        "location": [5.6, -15.3, 34.4]
+      },
+      "description": "[BRANCH 1: Model & Export STL] Create right eye gloss reflection."
+    },
+    {
+      "tool": "export_model",
+      "arguments": {
+        "filepath": "ducky_keychain.stl",
+        "format": "STL",
+        "selection_only": false
+      },
+      "description": "[BRANCH 1: Model & Export STL] Export raw monolithic STL file to disk."
+    },
+    {
+      "tool": "delete_object",
+      "arguments": {
+        "pattern": "*"
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Wipe all geometry from memory — next steps start 100% from disk STL."
+    },
+    {
+      "tool": "import_model_with_reference",
+      "arguments": {
+        "filepath": "ducky_keychain.stl",
+        "image_path": "ducky_reference.png",
+        "ground_model": true
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Ingest raw uncolored STL and set up ReferenceCamera with 2D turnaround guide."
+    },
+    {
+      "tool": "separate_loose_parts",
+      "arguments": {
+        "object_name": "ducky_keychain",
+        "prefix": "DPart"
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Automatically separate STL into topological manifold shells."
+    },
+    {
+      "tool": "create_material",
+      "arguments": {
+        "name": "Mat_Ducky_Yellow",
+        "base_color": "#FFD21E",
+        "roughness": 0.35,
+        "object_names": ["DPart_0", "DPart_1", "DPart_2", "DPart_3", "DPart_4"]
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Assign vibrant yellow to Body, Head, Wings, and Keychain Ring."
+    },
+    {
+      "tool": "create_material",
+      "arguments": {
+        "name": "Mat_Ducky_Orange",
+        "base_color": "#FF6E14",
+        "roughness": 0.35,
+        "object_names": ["DPart_5"]
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Assign bright orange to Beak."
+    },
+    {
+      "tool": "create_material",
+      "arguments": {
+        "name": "Mat_Ducky_Black",
+        "base_color": "#1A1A1A",
+        "roughness": 0.2,
+        "object_names": ["DPart_6", "DPart_7"]
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Assign glossy black to Cartoon Eyes."
+    },
+    {
+      "tool": "create_material",
+      "arguments": {
+        "name": "Mat_Ducky_White",
+        "base_color": "#FFFFFF",
+        "roughness": 0.1,
+        "object_names": ["DPart_8", "DPart_9"]
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Assign white reflection to Eye Highlights."
+    },
+    {
+      "tool": "create_light",
+      "arguments": {
+        "name": "SunLight",
+        "type": "SUN",
+        "location": [50.0, -50.0, 80.0],
+        "energy": 3.0
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Add directional sunlight for rendering."
+    },
+    {
+      "tool": "create_camera",
+      "arguments": {
+        "name": "IsoBeautyCam",
+        "location": [-50.0, -80.0, 45.0],
+        "lens": 50.0
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Create isometric beauty camera."
+    },
+    {
+      "tool": "camera_look_at",
+      "arguments": {
+        "camera_name": "IsoBeautyCam",
+        "target_location": [0.0, 0.0, 18.0]
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Aim camera at ducky center."
+    },
+    {
+      "tool": "set_active_camera",
+      "arguments": {
+        "camera_name": "IsoBeautyCam"
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Set IsoBeautyCam as active."
+    },
+    {
+      "tool": "join_objects",
+      "arguments": {
+        "active_object": "DPart_0",
+        "new_name": "ducky_keychain",
+        "object_names": [
+          "DPart_0",
+          "DPart_1",
+          "DPart_2",
+          "DPart_3",
+          "DPart_4",
+          "DPart_5",
+          "DPart_6",
+          "DPart_7",
+          "DPart_8",
+          "DPart_9"
+        ]
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Consolidate colored topological parts into 1 single unified multi-material mesh object."
+    },
+    {
+      "tool": "export_model",
+      "arguments": {
+        "filepath": "ducky_keychain_multicolor.3mf",
+        "format": "3MF",
+        "selection_only": false
+      },
+      "description": "[BRANCH 2: Import & Paint STL] Export multi-material 3MF with embedded AMS color assignments."
+    }
+  ]
+}

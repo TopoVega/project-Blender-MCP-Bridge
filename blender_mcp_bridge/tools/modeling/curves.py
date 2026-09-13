@@ -131,28 +131,4 @@ def get_curve_tools() -> list[types.Tool]:
                 "required": ["name"],
             },
         ),
-        types.Tool(
-            name="extract_sketch",
-            description=(
-                "Reverse of create_curve: dump sketched CURVE and grease-pencil geometry as "
-                "world-space JSON (control points, cyclic flags, Bezier handles, stroke points). "
-                "Read-only. Feed the result to scripts/sketch_to_session.py to fit lines/arcs "
-                "into a replayable session.json."
-            ),
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "pattern": {
-                        "type": "string",
-                        "default": "*",
-                        "description": "fnmatch pattern of object names to extract (e.g. 'Sketch*').",
-                    },
-                    "include_handles": {
-                        "type": "boolean",
-                        "default": True,
-                        "description": "Include Bezier handle positions/types for curve points.",
-                    },
-                },
-            },
-        ),
     ]

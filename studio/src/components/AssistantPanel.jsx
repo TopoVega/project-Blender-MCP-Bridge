@@ -199,17 +199,47 @@ export default function AssistantPanel({ apiBase, connected, demoMode, onClose }
     };
 
     const handleUpload = async (e) => {
-        const file = e.target.files[0];
+        const files = Array.from(e.target.files || []);
         e.target.value = '';
-        if (!file || busy) return;
+        if (files.length === 0 || busy) return;
         setUploading(true);
         try {
-            const { path } = await uploadModel(apiBase, file);
+            const uploadResults = [];
+            for (const file of files) {
+                const res = await uploadModel(apiBase, file);
+                uploadResults.push({ name: file.name, path: res.path });
+            }
             setUploading(false);
-            runTurn(
-                `I've uploaded a model file at "${path}" (relative to the assets directory). ` +
-                'Import it into the scene with import_model, then briefly describe the object: its name, dimensions, and anything notable.'
-            );
+
+            const isModel = (p) => /\.(stl|obj|fbx|glb|gltf|3mf)$/i.test(p);
+            const isImage = (p) => /\.(png|jpg|jpeg|webp)$/i.test(p);
+
+            const modelFiles = uploadResults.filter((r) => isModel(r.path));
+            const imageFiles = uploadResults.filter((r) => isImage(r.path));
+
+            if (modelFiles.length > 0 && imageFiles.length > 0) {
+                const modelPath = modelFiles[0].path;
+                const imagePath = imageFiles[0].path;
+                runTurn(
+                    `I've uploaded a 3D model at "${modelPath}" and a reference photo at "${imagePath}" (relative to the assets directory).\n` +
+                    'Please import the model with the reference photo using import_model_with_reference, align the reference camera, inspect the object dimensions, and prepare it for coloring/texturing.'
+                );
+            } else if (modelFiles.length > 0) {
+                const pathsStr = modelFiles.map((m) => `"${m.path}"`).join(', ');
+                runTurn(
+                    `I've uploaded model file(s) at ${pathsStr} (relative to the assets directory).\n` +
+                    'Import into the scene using import_model, then briefly describe: name, dimensions, and notable features.'
+                );
+            } else if (imageFiles.length > 0) {
+                const pathsStr = imageFiles.map((img) => `"${img.path}"`).join(', ');
+                runTurn(
+                    `I've uploaded reference image(s) at ${pathsStr} (relative to the assets directory).\n` +
+                    'Setup the reference camera or attach as background guide.'
+                );
+            } else {
+                const pathsStr = uploadResults.map((r) => `"${r.path}"`).join(', ');
+                runTurn(`I've uploaded the following asset(s): ${pathsStr}.`);
+            }
         } catch (err) {
             setUploading(false);
             pushItem({ kind: 'error', text: `Upload failed: ${err.message}` });
@@ -331,7 +361,13 @@ export default function AssistantPanel({ apiBase, connected, demoMode, onClose }
                     <div className="assistant-empty">
                         Chat with an AI that can see and edit your Blender scene.
                         <br /><br />
-                        Try: load an STL below, then ask <em>"add a keychain loop to this object"</em>.
+                        <strong>Quick Workflows:</strong>
+                        <ul style={{ textAlign: 'left', marginTop: '8px', paddingLeft: '20px', lineHeight: '1.5' }}>
+                            <li><em>"Import model with reference photo and frame camera"</em></li>
+                            <li><em>"Color this model for multi-color 3D printing (Bambu AMS)"</em></li>
+                            <li><em>"Project and bake the photo texture onto the mesh"</em></li>
+                            <li><em>"Add a mounting base, repair mesh, and export 3MF"</em></li>
+                        </ul>
                     </div>
                 )}
                 {items.map((item, i) => {
@@ -356,14 +392,21 @@ export default function AssistantPanel({ apiBase, connected, demoMode, onClose }
             </div>
 
             <div className="assistant-input-row">
-                <input type="file" accept=".stl,.obj,.fbx" hidden ref={fileRef} onChange={handleUpload} />
+                <input
+                    type="file"
+                    accept=".stl,.obj,.fbx,.glb,.gltf,.3mf,.png,.jpg,.jpeg,.webp"
+                    multiple
+                    hidden
+                    ref={fileRef}
+                    onChange={handleUpload}
+                />
                 <button
                     className="btn btn-secondary"
                     onClick={() => fileRef.current && fileRef.current.click()}
                     disabled={busy || uploading || !usable}
-                    title={usable ? 'Upload an STL/OBJ/FBX and import it into the scene' : 'Requires a live bridge connection'}
+                    title={usable ? 'Upload 3D Model(s) (STL/GLB/3MF) and/or Reference Image(s) (PNG/JPG)' : 'Requires a live bridge connection'}
                 >
-                    {uploading ? '⏳' : '📦 Load STL'}
+                    {uploading ? '⏳ Uploading…' : '📦 Load Asset(s)'}
                 </button>
                 <AutoExpandTextarea
                     className="assistant-input"

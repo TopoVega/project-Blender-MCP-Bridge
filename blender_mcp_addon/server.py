@@ -19,6 +19,7 @@ from .tools.printing import PrintingTools
 from .tools.rendering import RenderingTools
 from .tools.scene import SceneTools
 from .tools.sculpting import SculptingTools
+from .tools.texturing import TexturingTools
 from .utils import DEFAULT_HOST, DEFAULT_PORT
 
 
@@ -34,6 +35,7 @@ class BlenderMCPServer(
     HistoryTools,
     PrintingTools,
     SculptingTools,
+    TexturingTools,
 ):
     """Blender MCP addon server with componentized tools"""
 
@@ -181,7 +183,6 @@ class BlenderMCPServer(
                                 # and leaves the scene as it found it — pushing an
                                 # undo step would just clutter the user's history.
                                 "generate_views",
-                                "extract_sketch",
                             ]
                         ):
                             try:
@@ -247,10 +248,8 @@ class BlenderMCPServer(
             "create_polygon": self.create_polygon,
             "create_watertight_plate": self.create_watertight_plate,
             "create_curve": self.create_curve,
-            "extract_sketch": self.extract_sketch,
             "duplicate_object": self.duplicate_object,
             "duplicate_selection": self.duplicate_selection,
-            "create_and_array": self.create_and_array,
             "batch_transform": self.batch_transform,
             "apply_modifier": self.apply_modifier,
             "copy_modifier": self.copy_modifier,
@@ -310,13 +309,22 @@ class BlenderMCPServer(
             "create_light": self.create_light,
             "configure_light": self.configure_light,
             "set_world_background": self.set_world_background,
-            # Printing
+            # Printing & 3D Prep
             "set_scene_units": self.set_scene_units,
             "check_mesh_for_printing": self.check_mesh_for_printing,
             "repair_mesh": self.repair_mesh,
             "apply_voxel_remesh": self.apply_voxel_remesh,
             "export_model": self.export_model,
             "import_model": self.import_model,
+            "add_model_base": self.add_model_base,
+            # Reference-Guided Texturing & Coloring
+            "import_model_with_reference": self.setup_model_and_reference,
+            "setup_reference_camera": self.setup_reference_camera,
+            "color_faces_by_rule": self.select_faces_and_assign_material,
+            "project_and_bake_texture": self.project_and_bake_texture,
+            "get_mesh_color_slots": self.get_mesh_color_slots,
+            "separate_mesh_by_material": self.separate_mesh_by_material,
+            "auto_color_from_reference": self.auto_color_from_reference,
             # Sculpting
             "enter_sculpt_mode": self.enter_sculpt_mode,
             "exit_sculpt_mode": self.exit_sculpt_mode,

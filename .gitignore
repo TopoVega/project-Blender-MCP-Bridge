@@ -109,7 +109,9 @@ CACHEDIR.TAG
 /.lock
 /archive-v*/
 /builds-v*/
+/environments-v*/
 /interpreter-v*/
 /sdists-v*/
 /simple-v*/
 /wheels-v*/
+/output/

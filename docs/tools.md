@@ -1,4 +1,4 @@
-# Bridge Tool Reference — 98 tools
+# Bridge Tool Reference — 105 tools
 
 Auto-generated from the bridge tool schemas in `blender_mcp_bridge/tools/` (the single source of truth
 the MCP client sees). Regenerate after adding or changing a tool:
@@ -13,7 +13,7 @@ generator and fails loudly on drift.
 
 - [Scene & Diagnostics](#scene--diagnostics) (4)
 - [Collections](#collections) (7)
-- [Modeling](#modeling) (48)
+- [Modeling](#modeling) (46)
 - [Materials](#materials) (7)
 - [Lighting & World](#lighting--world) (3)
 - [Camera](#camera) (3)
@@ -21,6 +21,7 @@ generator and fails loudly on drift.
 - [Rendering](#rendering) (4)
 - [History / Undo](#history--undo) (2)
 - [3D-Print Preparation](#3d-print-preparation) (6)
+- [Texturing & Multi-Color Painting](#texturing--multi-color-painting) (9)
 - [Sculpting](#sculpting) (7)
 - [Design Rules](#design-rules) (3)
 
@@ -64,7 +65,6 @@ generator and fails loudly on drift.
 | `circular_array` | Create objects arranged in a circular/radial pattern (ring, circle, around a point). | **object_name**, **count**, **radius**, center, start_angle, axis, use_radial_rotation, collection, join_immediately, joined_name |
 | `convert_to_mesh` | Convert a non-mesh object (like Text or Curve) to a Mesh object so it can be joined or modified. | **object_name** |
 | `copy_modifier` | Copy a modifier from a source object to target objects. | **source_object**, target_objects, target_collection, **modifier_name** |
-| `create_and_array` | Create a primitive with a linear array modifier. | **primitive_type**, **location**, name, collection, array_count, array_offset, scale, rotation, dimensions, radius, depth, vertices, major_radius, minor_radius, major_segments, minor_segments |
 | `create_cone` | Create a cone mesh object or update an existing one if 'name' matches. | **location**, radius1, radius2, depth, scale, name, rotation, collection |
 | `create_cube` | Create a cube mesh object or update an existing one if 'name' matches. TIP: Specify the 'collection' parameter directly here to save a step. | **location**, scale, size, dimensions, name, rotation, collection |
 | `create_curve` | Create a curve for precise 2D/3D drafting: POLY/BEZIER/NURBS/PATH splines, or a mixed line + TRUE-ARC profile via 'segments' (exact arcs from center/radius/angles — use this for radius-gauge-style geometry, never tess... | **name**, spline_type, points, segments, cyclic, dimensions, fill_mode, extrude, bevel_depth, bevel_resolution, resolution_u, snap, location, collection |
@@ -81,7 +81,6 @@ generator and fails loudly on drift.
 | `delete_object` | Delete object(s) by name or pattern (e.g. 'Test_*'). | object_name, pattern |
 | `duplicate_object` | Duplicate an object — can also rename, move, and strip modifiers in the SAME call; prefer that over separate follow-up calls. | **object_name**, new_name, location, rotation, scale, collection, remove_modifiers, linked, hide_viewport, hide_render |
 | `duplicate_selection` | Duplicate all currently selected objects with optional transformations. Useful for testing set_active_collection or batch duplication workflows. | location_offset, count, rotation_offset, scale, collection, remove_modifiers |
-| `extract_sketch` | Reverse of create_curve: dump sketched CURVE and grease-pencil geometry as world-space JSON (control points, cyclic flags, Bezier handles, stroke points). Read-only. Feed the result to scripts/sketch_to_session.py to ... | pattern, include_handles |
 | `extrude_mesh` | Extrude mesh geometry (vertices, edges, or faces). PRO TIP: Use 'filter_normal' (e.g. [0,0,1] for top) to extrude specific parts of an object instead of the whole thing. | **object_name**, mode, move, filter_normal, angle_threshold, use_selection |
 | `inset_faces` | Inset faces of a mesh (great for creating walls from floors). PRO TIP: Use 'filter_normal' to only inset specific faces (like the top face). | **object_name**, **thickness**, depth, filter_normal, angle_threshold, use_selection |
 | `invert_mesh_selection` | Invert selection of mesh components (verts/edges/faces) inside an object. | **object_name** |
@@ -162,6 +161,20 @@ generator and fails loudly on drift.
 | `repair_mesh` | Attempt automated non-destructive mesh cleanup and repairs (merge double vertices, fill holes, and recalculate face normals outwards). | **object_name**, merge_distance, recalculate_normals |
 | `set_scene_units` | Configure the scene measurement units and scaling. This is crucial for 3D printing because slicers expect absolute millimeter dimensions while Blender defaults to meters. | system, length_unit, scale |
 
+## Texturing & Multi-Color Painting
+
+| Tool | Description | Parameters (**bold** = required) |
+|---|---|---|
+| `add_model_base` | Generates a solid mounting base / display plinth underneath a model for 3D printing stability. Supports CYLINDER, HEXAGON, and BOX shapes with optional boolean fusion. | **object_name**, shape, height, radius_or_width, chamfer_top, boolean_union |
+| `auto_color_from_reference` | Automatically colorizes a 3D mesh for multi-color 3D printing (Bambu AMS / Prusa MMU) by projecting camera rays to sample a 2D reference image, clustering colors via K-Means or snapping to a target palette, and assign... | **object_name**, **image_path**, color_count, palette, view_direction, camera_name, focal_length_mm, distance_factor, ignore_background, roughness, metallic |
+| `color_faces_by_rule` | Assign a colored material slot to mesh faces matching geometric and normal constraints. Essential for preparing multi-color 3D prints (Bambu AMS / Prusa MMU) across distinct parts (e.g., hair, shirt, pants, boots, skin). | **object_name**, **material_name**, **hex_color**, z_min, z_max, x_min, x_max, y_min, y_max, normal_z_min, normal_z_max, roughness, metallic |
+| `get_mesh_color_slots` | Query all material slots, hex colors, and face count/percentage distribution on a mesh. | **object_name** |
+| `get_viewport_screenshot` | Capture a high-resolution preview screenshot from a camera or the active view. Enables AI visual verification of mesh alignment, color boundaries, and 3D print readiness. | camera_name, output_path, width, height, return_base64 |
+| `import_model_with_reference` | Import a 3D model (STL, GLB, GLTF, OBJ, FBX) and align a reference photo. Automatically grounds the model to Z=0, centers its origin, and sets up a ReferenceCamera with the photo attached as a background guide. | **filepath**, image_path, reference_type, scale_unit, ground_model |
+| `project_and_bake_texture` | Project a 2D reference photograph onto the 3D mesh from camera view and bake it into a clean, non-overlapping UV texture atlas using Blender Cycles. | **object_name**, camera_name, image_path, texture_resolution, margin |
+| `separate_mesh_by_material` | Splits a multi-material mesh into individual child objects per material slot (for legacy slicers). | **object_name** |
+| `setup_reference_camera` | Position and orient a ReferenceCamera to frame the model from a specific viewpoint (FRONT, BACK, LEFT, RIGHT, TOP, ISO) and load a reference photo. | camera_name, target_object, image_path, view_direction, focal_length_mm, distance_factor |
+
 ## Sculpting
 
 | Tool | Description | Parameters (**bold** = required) |
@@ -178,6 +191,6 @@ generator and fails loudly on drift.
 
 | Tool | Description | Parameters (**bold** = required) |
 |---|---|---|
-| `check_design` | Look up 3D-printing design rules bearing on a part you are about to model, described in plain language (e.g. 'a snap-fit enclosure lid with 2mm walls and pin joints'). Returns wall minimums, clearances, overhang limit... | **description**, limit |
-| `get_design_rules` | Filter the 3D-printing design rules by keyword, topic or unit. Prefer check_design when you can describe the part in prose. Consult this BEFORE generating geometry, not after -- these constraints are cheap to honour w... | keyword, topic, unit, measured_only, limit |
+| `check_design` | Look up 3D-printing design rules bearing on a part you are about to model, described in plain language (e.g. 'a snap-fit enclosure lid with 2mm walls and pin joints'). Returns wall minimums, clearances, overhang limit... | **description**, allow_defaults, limit |
+| `get_design_rules` | Filter the 3D-printing design rules by keyword, topic or unit. Prefer check_design when you can describe the part in prose. Consult this BEFORE generating geometry, not after -- these constraints are cheap to honour w... | keyword, topic, unit, allow_defaults, limit |
 | `list_design_topics` | List the design-rule topics with how many rules each holds and how many carry a stated dimension. Useful for judging whether the knowledge base can answer a question before asking it. | — |

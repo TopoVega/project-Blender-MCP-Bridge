@@ -175,10 +175,18 @@ class PrintingTools:
         }
 
     def export_model(self, object_name=None, filepath=None, format="STL", selection_only=True):
-        """Export object(s) to STL or 3MF format. Relative paths are resolved against BLENDER_ASSETS_DIR."""
+        """Export object(s) to STL, 3MF, or GLB format. Relative paths are resolved against BLENDER_ASSETS_DIR."""
         if not filepath:
             name_to_use = object_name if object_name else "scene_export"
-            ext = ".stl" if format.upper() == "STL" else ".3mf"
+            format_upper = format.upper()
+            if format_upper == "STL":
+                ext = ".stl"
+            elif format_upper == "3MF":
+                ext = ".3mf"
+            elif format_upper in ("GLB", "GLTF"):
+                ext = ".glb"
+            else:
+                ext = f".{format.lower()}"
             filepath = f"{name_to_use}{ext}"
 
         # Resolve relative path using BLENDER_ASSETS_DIR
@@ -205,13 +213,14 @@ class PrintingTools:
         original_active = bpy.context.view_layer.objects.active
         selected_objects = bpy.context.selected_objects.copy()
 
-        # Set selection context if object_name is specified
+        # Set selection context
         if object_name:
             obj = get_object(object_name)
-            # Clear current selection
             bpy.ops.object.select_all(action="DESELECT")
             obj.select_set(True)
             bpy.context.view_layer.objects.active = obj
+        elif not selection_only:
+            bpy.ops.object.select_all(action="SELECT")
 
         format_upper = format.upper()
 
@@ -222,27 +231,92 @@ class PrintingTools:
                     bpy.ops.wm.stl_export(filepath=filepath, export_selected_objects=selection_only)
                 else:
                     bpy.ops.export_mesh.stl(filepath=filepath, use_selection=selection_only)
+            elif format_upper in ("GLB", "GLTF"):
+                export_format = (
+                    "GLB"
+                    if format_upper == "GLB" or filepath.lower().endswith(".glb")
+                    else "GLTF_SEPARATE"
+                )
+                bpy.ops.export_scene.gltf(
+                    filepath=filepath,
+                    export_format=export_format,
+                    use_selection=selection_only,
+                    export_materials="EXPORT",
+                )
             elif format_upper == "3MF":
-                # 3MF export - preserves materials and colors for multi-color printing
-                # Requires the io_scene_3mf addon: https://extensions.blender.org/add-ons/threemf-io/
-                try:
-                    # Standard operator from io_scene_3mf addon with multi-object support
-                    bpy.ops.export_scene.threemf(
-                        filepath=filepath,
-                        use_selection=selection_only,
-                        export_materials=True,
-                        use_mesh_modifiers=True,
-                    )
-                except Exception as op_error:
-                    # Try alternative operator name
+                # 3MF export - search dynamically for any registered 3MF exporter operator
+                exported = False
+                export_error = None
+                available_3mf_ops = []
+
+                for mod_name in dir(bpy.ops):
                     try:
-                        bpy.ops.export_mesh.threemf(
-                            filepath=filepath, use_selection=selection_only, export_materials=True
-                        )
+                        mod = getattr(bpy.ops, mod_name)
+                        for op_name in dir(mod):
+                            name_lower = f"{mod_name}.{op_name}".lower()
+                            if (
+                                "3mf" in name_lower or "threemf" in name_lower
+                            ) and "export" in name_lower:
+                                available_3mf_ops.append(
+                                    (f"{mod_name}.{op_name}", getattr(mod, op_name))
+                                )
+                    except Exception:
+                        pass
+
+                for op_full_name, op in available_3mf_ops:
+                    try:
+                        # Try with standard kwargs
+                        try:
+                            op(
+                                filepath=filepath,
+                                use_selection=selection_only,
+                                export_materials=True,
+                            )
+                            exported = True
+                            break
+                        except TypeError:
+                            pass
+
+                        try:
+                            op(filepath=filepath, use_selection=selection_only)
+                            exported = True
+                            break
+                        except TypeError:
+                            pass
+
+                        try:
+                            op(filepath=filepath)
+                            exported = True
+                            break
+                        except TypeError:
+                            pass
                     except Exception as e:
-                        raise AttributeError(
-                            f"3MF export operator not found. Install the threemf_io addon from https://extensions.blender.org/add-ons/threemf-io/ (Error: {op_error})"
-                        ) from e
+                        export_error = f"{op_full_name}: {e}"
+
+                if not exported:
+                    # Also try standard known locations directly
+                    for candidate in [
+                        lambda: bpy.ops.export_scene.threemf(
+                            filepath=filepath, use_selection=selection_only
+                        ),
+                        lambda: bpy.ops.export_mesh.threemf(
+                            filepath=filepath, use_selection=selection_only
+                        ),
+                        lambda: bpy.ops.wm.threemf_export(filepath=filepath),
+                        lambda: bpy.ops.threemf.export(filepath=filepath),
+                    ]:
+                        try:
+                            candidate()
+                            exported = True
+                            break
+                        except Exception as e:
+                            export_error = str(e)
+
+                if not exported:
+                    detected_names = [name for name, _ in available_3mf_ops]
+                    raise AttributeError(
+                        f"Could not execute 3MF export. Detected 3MF operators: {detected_names}. Last error: {export_error}"
+                    )
             else:
                 raise ValueError(f"Unsupported export format: {format}")
         except Exception as e:
@@ -258,6 +332,68 @@ class PrintingTools:
                         pass
                 bpy.context.view_layer.objects.active = original_active
 
+        # Post-process 3MF to ensure 1:1 scale matrix and modern Bambu Studio config compatibility
+        if format_upper == "3MF" and os.path.exists(filepath):
+            try:
+                import json
+                import re
+                import zipfile
+
+                with zipfile.ZipFile(filepath, "r") as zin:
+                    files = {name: zin.read(name) for name in zin.namelist()}
+
+                modified = False
+
+                # 1. Normalize 1000x transform matrices written by Blender 3MF exporter
+                if "3D/3dmodel.model" in files:
+                    model_xml = files["3D/3dmodel.model"].decode("utf-8")
+
+                    def fix_transform(match):
+                        raw_vals = match.group(1)
+                        vals = [float(x) for x in raw_vals.split()]
+                        if len(vals) == 12:
+                            if (
+                                abs(vals[0] - 1000.0) < 5.0
+                                and abs(vals[4] - 1000.0) < 5.0
+                                and abs(vals[8] - 1000.0) < 5.0
+                            ):
+                                vals[0] /= 1000.0
+                                vals[4] /= 1000.0
+                                vals[8] /= 1000.0
+                                vals[9] /= 1000.0
+                                vals[10] /= 1000.0
+                                vals[11] /= 1000.0
+                                formatted = " ".join(f"{v:.9f}" for v in vals)
+                                return f'transform="{formatted}"'
+                        return match.group(0)
+
+                    new_model_xml = re.sub(r'transform="([^"]+)"', fix_transform, model_xml)
+                    if new_model_xml != model_xml:
+                        files["3D/3dmodel.model"] = new_model_xml.encode("utf-8")
+                        modified = True
+
+                # 2. Modernize project_settings.config for Bambu Studio
+                if "Metadata/project_settings.config" in files:
+                    try:
+                        config = json.loads(
+                            files["Metadata/project_settings.config"].decode("utf-8")
+                        )
+                        if config.get("ensure_vertical_shell_thickness") == "ensure_all":
+                            config["ensure_vertical_shell_thickness"] = "enabled"
+                            files["Metadata/project_settings.config"] = json.dumps(
+                                config, indent=4
+                            ).encode("utf-8")
+                            modified = True
+                    except Exception:
+                        pass
+
+                if modified:
+                    with zipfile.ZipFile(filepath, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+                        for name, content in files.items():
+                            zout.writestr(name, content)
+            except Exception:
+                pass
+
         return {
             "success": True,
             "filepath": filepath,
@@ -266,7 +402,7 @@ class PrintingTools:
         }
 
     def import_model(self, filepath):
-        """Import a 3D model file (STL, OBJ, or FBX) into the scene and keep it."""
+        """Import a 3D model file (STL, OBJ, FBX, GLB, GLTF) into the scene and keep it."""
         import os
 
         if not filepath:
@@ -307,6 +443,8 @@ class PrintingTools:
                     bpy.ops.import_scene.obj(filepath=filepath)
             elif ext == ".fbx":
                 bpy.ops.import_scene.fbx(filepath=filepath)
+            elif ext in (".glb", ".gltf"):
+                bpy.ops.import_scene.gltf(filepath=filepath)
             else:
                 return {"success": False, "error": f"Unsupported file format: {ext}"}
         except Exception as e:
@@ -323,4 +461,119 @@ class PrintingTools:
             "success": True,
             "message": f"Successfully imported {len(imported_objects)} object(s) from '{filepath}'.",
             "imported_objects": imported_objects,
+        }
+
+    def add_model_base(
+        self,
+        object_name,
+        shape="CYLINDER",
+        height=3.0,
+        radius_or_width=None,
+        chamfer_top=True,
+        boolean_union=False,
+    ):
+        """Adds a display plinth / mounting base underneath a model for 3D printing stability."""
+        obj = get_object(object_name)
+        if obj.type != "MESH":
+            return {"success": False, "error": f"Object '{object_name}' is not a mesh."}
+
+        # Ensure object mode
+        if bpy.context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+
+        import mathutils
+
+        # Get bounding box of target in world space
+        bbox_corners = [obj.matrix_world @ mathutils.Vector(corner) for corner in obj.bound_box]
+        min_x = min(c.x for c in bbox_corners)
+        max_x = max(c.x for c in bbox_corners)
+        min_y = min(c.y for c in bbox_corners)
+        max_y = max(c.y for c in bbox_corners)
+        min_z = min(c.z for c in bbox_corners)
+
+        center_x = (min_x + max_x) / 2.0
+        center_y = (min_y + max_y) / 2.0
+        width_x = max_x - min_x
+        depth_y = max_y - min_y
+
+        base_dim = max(width_x, depth_y)
+        if radius_or_width is None or radius_or_width <= 0:
+            calc_radius = (base_dim / 2.0) * 1.15
+        else:
+            calc_radius = radius_or_width
+
+        base_obj_name = f"{obj.name}_Base"
+        base_z_center = min_z - (height / 2.0) + 0.1  # 0.1mm overlap for boolean union
+
+        shape_upper = shape.upper()
+        if shape_upper == "CYLINDER":
+            bpy.ops.mesh.primitive_cylinder_add(
+                radius=calc_radius,
+                depth=height,
+                vertices=64,
+                location=(center_x, center_y, base_z_center),
+            )
+        elif shape_upper == "HEXAGON":
+            bpy.ops.mesh.primitive_cylinder_add(
+                radius=calc_radius,
+                depth=height,
+                vertices=6,
+                location=(center_x, center_y, base_z_center),
+            )
+        elif shape_upper in ("BOX", "RECTANGLE", "CUBE"):
+            size_x = calc_radius * 2.0 if radius_or_width else width_x * 1.2
+            size_y = calc_radius * 2.0 if radius_or_width else depth_y * 1.2
+            bpy.ops.mesh.primitive_cube_add(
+                size=1.0,
+                location=(center_x, center_y, base_z_center),
+            )
+            base_created = bpy.context.active_object
+            base_created.scale = (size_x, size_y, height)
+            bpy.ops.object.transform_apply(scale=True)
+        else:
+            return {"success": False, "error": f"Unsupported base shape: {shape}"}
+
+        base_obj = bpy.context.active_object
+        base_obj.name = base_obj_name
+
+        # Optionally bevel / chamfer the top edges
+        if chamfer_top:
+            bev = base_obj.modifiers.new(name="BaseChamfer", type="BEVEL")
+            bev.width = min(height * 0.3, 1.0)
+            bev.segments = 2
+            bev.limit_method = "ANGLE"
+            bev.angle_limit = 0.785398  # ~45 deg
+            try:
+                bpy.ops.object.modifier_apply(modifier="BaseChamfer")
+            except Exception:
+                pass
+
+        if boolean_union:
+            # Union base into the target mesh
+            bpy.context.view_layer.objects.active = obj
+            bool_mod = obj.modifiers.new(name="BaseUnion", type="BOOLEAN")
+            bool_mod.operation = "UNION"
+            bool_mod.object = base_obj
+            bool_mod.solver = "EXACT"
+            try:
+                bpy.ops.object.modifier_apply(modifier="BaseUnion")
+                # Remove the standalone base object
+                bpy.data.objects.remove(base_obj, do_unlink=True)
+                return {
+                    "success": True,
+                    "message": f"Successfully created and boolean-unioned {shape_upper} base to '{obj.name}'.",
+                    "object_name": obj.name,
+                }
+            except Exception as e:
+                return {
+                    "success": True,
+                    "message": f"Created base '{base_obj.name}' but boolean union failed: {e}. Base kept as separate object.",
+                    "base_object": base_obj.name,
+                }
+
+        return {
+            "success": True,
+            "message": f"Successfully created {shape_upper} base '{base_obj.name}' under '{obj.name}'.",
+            "base_object": base_obj.name,
+            "target_object": obj.name,
         }

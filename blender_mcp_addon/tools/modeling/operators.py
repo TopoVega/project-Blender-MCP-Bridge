@@ -9,46 +9,6 @@ from ...utils import get_collection, get_object
 
 
 class ModelingOperators:
-    def create_and_array(
-        self,
-        primitive_type,
-        location,
-        name=None,
-        collection=None,
-        array_count=2,
-        array_offset=(0, 0, 1),
-        scale=(1, 1, 1),
-        rotation=(0, 0, 0),
-        **primitive_kwargs,
-    ):
-        """Create primitive + apply ARRAY modifier"""
-        # Note: self refers to the combined ModelingTools class
-        result = self.create_primitive(  # type: ignore
-            primitive_type,
-            location,
-            scale=scale,
-            rotation=rotation,
-            name=name,
-            collection=collection,
-            **primitive_kwargs,
-        )
-        obj_name = result["name"]
-        mod_result = self.apply_modifier(  # type: ignore
-            obj_name,
-            "ARRAY",
-            count=array_count,
-            use_relative_offset=False,
-            use_constant_offset=True,
-            constant_offset_displace=array_offset,
-        )
-        return {
-            "success": True,
-            "name": obj_name,
-            "type": primitive_type,
-            "modifier": mod_result["modifier_name"],
-            "message": f"Created '{obj_name}' with array modifier.",
-        }
-
     def circular_array(
         self,
         object_name,

@@ -30,6 +30,11 @@ logger = logging.getLogger(__name__)
 _REPO_PATH = Path(__file__).resolve().parents[2] / "data" / "design-rules.json"
 _BUNDLED_PATH = Path(__file__).resolve().parents[1] / "data" / "design-rules.json"
 
+# The export schema this code was written against. A mismatch is logged, not
+# refused: an older file mostly still works, and withholding every rule because
+# a number changed would be worse than serving them with a warning.
+EXPECTED_SCHEMA_VERSION = 4
+
 # Attested numbers first, then conventional defaults, then rules with no number.
 _TRUST_ORDER = {"source": 0, "default": 1, "none": 2}
 
@@ -71,6 +76,16 @@ def load_rules(force: bool = False) -> dict[str, Any]:
             _cache = json.loads(path.read_text(encoding="utf-8"))
             _cache_mtime = mtime
             logger.info("Loaded %d design rules from %s", len(_cache.get("rules", [])), path)
+            found = _cache.get("schema_version")
+            if found != EXPECTED_SCHEMA_VERSION:
+                logger.warning(
+                    "Design rules at %s declare schema_version %r, but this code was "
+                    "written against %d. Fields may be missing or have changed shape; "
+                    "re-export from print-kb if the rules look wrong.",
+                    path,
+                    found,
+                    EXPECTED_SCHEMA_VERSION,
+                )
         except (OSError, json.JSONDecodeError) as exc:
             logger.error("Could not read design rules at %s: %s", path, exc)
             return {"rules": [], "error": str(exc)}
@@ -95,6 +110,11 @@ def _present(rule: dict[str, Any]) -> dict[str, Any]:
     """Shape one rule for an agent: the number, its trust, and its citation."""
     source = rule.get("source") or {}
     out: dict[str, Any] = {
+        # Stable across re-ingestion of the knowledge base: derived from the
+        # video, the timestamp and a hash of the normalised rule text, so it
+        # survives the extractor rewording the same advice between runs. Cite
+        # or pin a decision to this rather than to the rule text.
+        "id": rule.get("id"),
         "rule": rule.get("rule"),
         "topic": rule.get("topic"),
         "value": _format_value(rule),
@@ -121,7 +141,63 @@ def _present(rule: dict[str, Any]) -> dict[str, Any]:
         citation["timestamp_unverified"] = True
         citation["note"] = "Citation could not be matched to the captions; the link may be off."
     out["source"] = citation
+
+    # Sources that disagree are both kept upstream rather than averaged into a
+    # false consensus, and that signal died here -- an agent was handed one side
+    # of a contested question with no hint the other existed. Surfaced so it can
+    # weigh the disagreement or say there is one.
+    if contested := rule.get("conflicts_with"):
+        out["contested_by"] = [
+            {
+                "id": other.get("id"),
+                "rule": other.get("rule"),
+                "reason": other.get("reason"),
+            }
+            for other in contested
+        ]
+        out["contested_note"] = (
+            "Another rule in the knowledge base contradicts this one. Both are kept "
+            "deliberately; prefer the better-attested or more recent source, or tell "
+            "the user the advice is contested."
+        )
     return out
+
+
+def _withhold_defaults(
+    rules: list[dict[str, Any]], allow_defaults: bool
+) -> tuple[list[dict[str, Any]], int]:
+    """Split off rules whose number was not stated by any source.
+
+    Only a small minority of the knowledge base carries a number a video
+    actually spoke; the rest is filled from conventional FDM defaults or has no
+    number at all. Both are useful, and both are the wrong thing to hand a
+    modelling agent as though they were measured -- a dimension that becomes
+    load-bearing should not be able to arrive from a filled-in default without
+    the caller having asked for one.
+
+    So the caller asks. Returns the rules to serve and how many were withheld;
+    the count matters, because silently returning a shorter list is worse than
+    returning defaults -- the agent cannot tell "no advice exists" from "advice
+    was hidden".
+    """
+    if allow_defaults:
+        return rules, 0
+    kept = [r for r in rules if r.get("value_source") == "source"]
+    return kept, len(rules) - len(kept)
+
+
+def _withheld_note(withheld: int) -> dict[str, Any]:
+    """Tell the caller what strict mode cost it, or nothing if it cost nothing."""
+    if not withheld:
+        return {}
+    return {
+        "withheld": withheld,
+        "note": (
+            f"{withheld} further rule(s) matched but carry a conventional default or no "
+            "number rather than a value stated by a source, and were withheld. Re-query "
+            "with allow_defaults=true to include them."
+        ),
+    }
 
 
 def _by_trust(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -147,13 +223,26 @@ def query_rules(
     keyword: str = "",
     topic: str = "",
     unit: str = "",
-    measured_only: bool = False,
+    allow_defaults: bool = False,
     limit: int = 20,
+    measured_only: bool | None = None,
 ) -> dict[str, Any]:
-    """Filter the rules, attested values first."""
+    """Filter the rules, attested values first.
+
+    Strict by default: only rules whose number the source actually stated. Most
+    of the knowledge base is not that -- see _withhold_defaults for why the
+    caller has to ask.
+
+    `measured_only` is the previous spelling of the inverse and is still
+    honoured so existing callers keep working. Passing it wins over
+    `allow_defaults`, since a caller naming it was explicit about what it wanted.
+    """
     data = load_rules()
     if problem := _unavailable(data):
         return problem
+
+    if measured_only is not None:
+        allow_defaults = not measured_only
 
     needle = keyword.lower().strip()
     hits = [
@@ -162,17 +251,18 @@ def query_rules(
         if (not topic or rule.get("topic") == topic)
         and (not needle or needle in (rule.get("rule") or "").lower())
         and (not unit or ((rule.get("value") or {}).get("unit") == unit))
-        and (not measured_only or rule.get("value_source") == "source")
     ]
 
-    ordered = _by_trust(hits)[: max(0, limit)]
-    return {
+    kept, withheld = _withhold_defaults(hits, allow_defaults)
+    ordered = _by_trust(kept)[: max(0, limit)]
+    out = {
         "status": "success",
         "generated": data.get("generated"),
-        "matched": len(hits),
+        "matched": len(kept),
         "returned": len(ordered),
         "rules": [_present(r) for r in ordered],
     }
+    return {**out, **_withheld_note(withheld)}
 
 
 def list_topics() -> dict[str, Any]:
@@ -192,23 +282,39 @@ def list_topics() -> dict[str, Any]:
         elif rule.get("value_source") == "default":
             entry["defaulted"] += 1
 
-    return {
+    ordered = sorted(topics.items(), key=lambda kv: -kv[1]["rules"])
+    barren = [name for name, counts in ordered if not counts["measured"]]
+
+    out: dict[str, Any] = {
         "status": "success",
         "generated": data.get("generated"),
         "sources": (data.get("counts") or {}).get("sources"),
-        "topics": [
-            {"topic": name, **counts}
-            for name, counts in sorted(topics.items(), key=lambda kv: -kv[1]["rules"])
-        ],
+        "topics": [{"topic": name, **counts} for name, counts in ordered],
+        "note": (
+            "Queries withhold conventional defaults unless allow_defaults=true, so "
+            "the 'measured' column -- not 'rules' -- is what a default query can "
+            "return for a topic."
+        ),
     }
+    if barren:
+        out["no_attested_values"] = barren
+        out["note"] += (
+            f" {', '.join(barren)} hold no attested values at all: a default query "
+            "on them returns nothing, and only allow_defaults=true will surface their rules."
+        )
+    return out
 
 
-def check_design(description: str, limit: int = 15) -> dict[str, Any]:
+def check_design(description: str, limit: int = 15, allow_defaults: bool = False) -> dict[str, Any]:
     """Rules bearing on a described part.
 
     The description is split into terms and the matches unioned, so "a snap-fit
     lid with 2mm walls and pin joints" pulls wall minimums, hole tolerance and
     snap-fit advice from one call.
+
+    Strict by default, exactly as query_rules is: leaving this one permissive
+    would make the other's default trivial to bypass by calling the friendlier
+    tool, which is the one an agent reaches for first.
     """
     data = load_rules()
     if problem := _unavailable(data):
@@ -240,16 +346,18 @@ def check_design(description: str, limit: int = 15) -> dict[str, Any]:
     scored.sort(
         key=lambda pair: (-pair[0], _TRUST_ORDER.get(pair[1].get("value_source", "none"), 3))
     )
-    chosen = [rule for _, rule in scored[: max(0, limit)]]
+    kept, withheld = _withhold_defaults([rule for _, rule in scored], allow_defaults)
+    chosen = kept[: max(0, limit)]
 
-    return {
+    out = {
         "status": "success",
         "generated": data.get("generated"),
         "terms": sorted(terms),
-        "matched": len(scored),
+        "matched": len(kept),
         "returned": len(chosen),
         "rules": [_present(r) for r in chosen],
     }
+    return {**out, **_withheld_note(withheld)}
 
 
 # Dispatched locally in server.py: these answer from the JSON file and must never
@@ -259,13 +367,17 @@ DESIGN_RULE_HANDLERS = {
         keyword=args.get("keyword", ""),
         topic=args.get("topic", ""),
         unit=args.get("unit", ""),
-        measured_only=bool(args.get("measured_only", False)),
+        allow_defaults=bool(args.get("allow_defaults", False)),
         limit=int(args.get("limit", 20)),
+        # Only forwarded when the caller actually named it, so its absence
+        # cannot be mistaken for an explicit request to include defaults.
+        measured_only=(bool(args["measured_only"]) if "measured_only" in args else None),
     ),
     "list_design_topics": lambda args: list_topics(),
     "check_design": lambda args: check_design(
         description=args.get("description", ""),
         limit=int(args.get("limit", 15)),
+        allow_defaults=bool(args.get("allow_defaults", False)),
     ),
 }
 
@@ -274,6 +386,14 @@ _CONSULT_FIRST = (
     "to honour while modelling and expensive to discover after a failed print. A null "
     "value means the source stated no number, so choose a dimension knowingly rather "
     "than treating the rule as inapplicable."
+)
+
+_STRICT_BY_DEFAULT = (
+    " By default only rules whose number a source actually stated are returned. If the "
+    "response carries a `withheld` count, further rules matched but rest on conventional "
+    "defaults rather than measurements; re-query with allow_defaults=true when a "
+    "reasonable convention is good enough, and treat those numbers as assumptions to "
+    "state rather than facts to rely on."
 )
 
 
@@ -285,7 +405,9 @@ def get_design_rule_tools() -> list[types.Tool]:
                 "Look up 3D-printing design rules bearing on a part you are about to model, "
                 "described in plain language (e.g. 'a snap-fit enclosure lid with 2mm walls "
                 "and pin joints'). Returns wall minimums, clearances, overhang limits and "
-                "similar constraints, each cited to the video that stated it. " + _CONSULT_FIRST
+                "similar constraints, each cited to the video that stated it. "
+                + _CONSULT_FIRST
+                + _STRICT_BY_DEFAULT
             ),
             inputSchema={
                 "type": "object",
@@ -295,6 +417,14 @@ def get_design_rule_tools() -> list[types.Tool]:
                         "description": (
                             "What you are modelling: features, joints, materials, dimensions."
                         ),
+                    },
+                    "allow_defaults": {
+                        "type": "boolean",
+                        "description": (
+                            "Include rules whose number comes from a conventional FDM "
+                            "default rather than from the source. Off by default."
+                        ),
+                        "default": False,
                     },
                     "limit": {
                         "type": "integer",
@@ -309,7 +439,9 @@ def get_design_rule_tools() -> list[types.Tool]:
             name="get_design_rules",
             description=(
                 "Filter the 3D-printing design rules by keyword, topic or unit. Prefer "
-                "check_design when you can describe the part in prose. " + _CONSULT_FIRST
+                "check_design when you can describe the part in prose. "
+                + _CONSULT_FIRST
+                + _STRICT_BY_DEFAULT
             ),
             inputSchema={
                 "type": "object",
@@ -338,11 +470,11 @@ def get_design_rule_tools() -> list[types.Tool]:
                         "enum": ["mm", "deg", "xnozzle"],
                         "description": "Only rules whose value carries this unit.",
                     },
-                    "measured_only": {
+                    "allow_defaults": {
                         "type": "boolean",
                         "description": (
-                            "Only rules whose number was actually stated in the video, "
-                            "excluding conventional defaults."
+                            "Include rules whose number comes from a conventional FDM "
+                            "default rather than from the source. Off by default."
                         ),
                         "default": False,
                     },

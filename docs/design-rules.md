@@ -21,11 +21,13 @@ only the rules that constrain geometry.
 
 ```json
 {
-  "schema_version": 2,
-  "generated": "2026-08-18",
-  "counts": { "rules": 111, "measured": 17, "defaulted": 36, "actionable": 53 },
+  "schema_version": 4,
+  "id_version": 1,
+  "generated": "2026-09-04",
+  "counts": { "rules": 621, "measured": 65, "defaulted": 159, "actionable": 224 },
   "rules": [
     {
+      "id": "Lq-SoGgKOcQ:3f9a1c40b7e2",
       "rule": "Keep unsupported overhang angles at 45-50 degrees or less.",
       "topic": "modeling",
       "value": { "low": 45, "high": 50, "unit": "deg", "is_range": true },
@@ -36,11 +38,32 @@ only the rules that constrain geometry.
         "url": "https://www.youtube.com/watch?v=...&t=318s",
         "timestamp": "05:18",
         "timestamp_unverified": false
-      }
+      },
+      "extraction": { "chunker_version": "1", "chunk_chars": 8000,
+                      "chunk_overlap_chars": 600 },
+      "conflicts_with": []
     }
   ]
 }
 ```
+
+### `id` identifies a rule; the text does not
+
+`id` is derived from the video, the timestamp, and a hash of the normalised rule
+text. Re-ingesting a source keeps the same id for the same advice even when the
+extractor rewords it slightly between runs — which it does, because extraction
+is not idempotent at the text level.
+
+**Key on `id`, never on `rule`.** Anything you store — a cached decision, a rule
+you cited to the user — should reference the id, or it will dangle the next time
+the knowledge base is rebuilt. `id_version` records which recipe produced the
+ids; if it changes, every id changed with it and stored references need re-keying
+rather than treating as deleted.
+
+`extraction` records the chunker settings the rule was found under, and is
+`null` for sources ingested before print-kb recorded it. It exists so that a rule
+missing from a later export can be attributed to a chunker change rather than
+mistaken for a retracted source.
 
 ### `value_source` is the field that matters
 
@@ -50,10 +73,17 @@ only the rules that constrain geometry.
 | `default` | filled from print-kb's `config/defaults.json` | conventional FDM practice, not from this source |
 | `none` | no dimension applies | the rule is still true, it just has no number |
 
-Roughly 15% of rules carry an attested number. That is not a defect in the
-extraction: presenters demonstrate dimensions in CAD and say "a bit bigger", so
-the transcript genuinely does not contain them. Defaults close the gap for rules
-that are *asking* for a dimension, taking the file from 15% to ~47% actionable.
+Only about 10% of rules carry an attested number (65 of 621). That is not a
+defect in the extraction: presenters demonstrate dimensions in CAD and say "a bit
+bigger", so the transcript genuinely does not contain them. Defaults close the
+gap for rules that are *asking* for a dimension, taking the file from 10% to
+~36% actionable.
+
+That ratio drifts down as more sources are ingested, because most videos are
+principle-heavy and number-light. It is a fact about how people talk on camera,
+not a decline in quality — but it does mean **the majority of this file is
+conventional practice rather than measurement**, which is why the tools withhold
+defaults unless asked (see below).
 
 **Prefer `source` values where you have them.** Where you fall back to a
 `default`, it is safe to apply but worth surfacing as an assumption rather than
@@ -79,13 +109,14 @@ from pathlib import Path
 
 RULES = json.loads(Path("data/design-rules.json").read_text(encoding="utf-8"))["rules"]
 
-def design_rules(keyword="", topic="", measured_only=False, limit=20):
+def design_rules(keyword="", topic="", allow_defaults=False, limit=20):
     """Rules bearing on a keyword or topic, attested values first."""
     hits = [
         r for r in RULES
         if (not topic or r["topic"] == topic)
         and (not keyword or keyword.lower() in r["rule"].lower())
-        and (not measured_only or r["value_source"] == "source")
+        # Strict unless asked: most of the file is conventional practice.
+        and (allow_defaults or r["value_source"] == "source")
     ]
     hits.sort(key=lambda r: {"source": 0, "default": 1, "none": 2}[r["value_source"]])
     return hits[:limit]
@@ -107,15 +138,39 @@ recording.
 
 | tool | arguments | returns |
 |---|---|---|
-| `get_design_rules` | `keyword`, `topic`, `unit`, `measured_only`, `limit` | filtered rules |
+| `get_design_rules` | `keyword`, `topic`, `unit`, `allow_defaults`, `limit` | filtered rules |
 | `list_design_topics` | — | topics with rule counts and how many carry values |
-| `check_design` | `description`, `limit` | rules bearing on a described part |
+| `check_design` | `description`, `allow_defaults`, `limit` | rules bearing on a described part |
+
+### Defaults are opt-in
+
+Both querying tools return **only rules whose number a source actually stated**
+unless `allow_defaults=true` is passed. Since roughly 90% of the file is
+conventional practice rather than measurement, serving it by default meant an
+agent silently treated rules-of-thumb as attested physics — and a dimension that
+becomes load-bearing should not be able to arrive from a filled-in default
+without the caller having asked for one.
+
+When rules are withheld the response says so, rather than just being shorter:
+
+```json
+{ "rules": [ ... ], "withheld": 139,
+  "note": "139 further rule(s) matched but carry a conventional default or no
+           number ... Re-query with allow_defaults=true to include them." }
+```
+
+That count is deliberate. A silently shorter list would leave the agent unable to
+tell "no advice exists" from "advice was hidden".
+
+`measured_only` — the previous spelling of the inverse — is still honoured, so
+existing callers keep working. Passing it explicitly wins over `allow_defaults`;
+omitting it entirely gets the strict default.
 
 `check_design` is the one to reach for: given *"a snap-fit enclosure lid with a
 2mm wall and pin joints"*, it splits the description into terms, unions the
 matches and ranks them by how many terms hit, attested values first. That query
-returns 48 matching rules, leading with pin-and-hole tension, a 0.5 mm sliding
-clearance and snap-fit fillets.
+returns 16 attested rules and reports 139 further ones resting on conventional
+defaults — a good illustration of why the opt-in exists.
 
 Both points below are carried in the tool descriptions themselves, since they
 change how a model uses the result:
@@ -164,7 +219,7 @@ byte, so a noisy diff means the rules genuinely moved.
 
 ## Where the rules come from
 
-11 video sources, extracted by a local LLM (`qwen3.8-27b` on llama.cpp), with
+77 video sources, extracted by a local LLM (`qwen3.8-27b` on llama.cpp), with
 every timestamp grounded against the captions rather than trusted from the model.
 print-kb's `docs/llm-quirks.md` documents why that grounding exists — the model
 fabricates plausible timestamps that pass a range check while pointing minutes
@@ -174,12 +229,22 @@ Coverage is uneven and worth knowing:
 
 | topic | rules | with a stated value |
 |---|---|---|
-| modeling | 79 | 7 |
-| tolerances | 19 | 7 |
-| orientation | 6 | 1 |
-| supports | 5 | 2 |
-| slicer, materials | 1 each | 0 |
+| modeling | 377 | 28 |
+| tolerances | 90 | 21 |
+| supports | 55 | 11 |
+| orientation | 53 | 2 |
+| slicer | 18 | 2 |
+| hardware | 12 | 0 |
+| materials | 7 | 0 |
+| post-processing | 5 | 0 |
+| bed-adhesion | 4 | 1 |
 
-`modeling` is a catch-all and `slicer`/`materials` are too thin to answer much.
-More sources on those topics would help; `print-kb find "<query>"` rates
-candidates before spending extraction time on them.
+Two things to read from this. `modeling` is a catch-all holding more than half
+the file, so a topic filter on it narrows very little. And the topics with no
+stated values at all — `hardware`, `materials`, `post-processing` — answer
+nothing in strict mode, so an agent asking about them gets an empty result plus a
+`withheld` count rather than advice.
+
+`orientation` is the notable gap: 53 rules, 2 with a number. It is a topic where
+numbers exist in principle, so more sources would help. `print-kb find "<query>"`
+rates candidates before spending extraction time on them.

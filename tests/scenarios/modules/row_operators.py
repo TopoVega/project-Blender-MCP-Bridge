@@ -49,17 +49,25 @@ def test_join_objects(client: MCPClient, x_start: float, y: float, collection: s
 
 
 def test_create_and_array(client: MCPClient, x_start: float, y: float, collection: str):
-    print("Testing create_and_array...")
+    print("Testing create_cube + apply_modifier ARRAY (generic equivalent of create_and_array)...")
     client.call_tool(
-        "create_and_array",
+        "create_cube",
         {
-            "primitive_type": "cube",
             "name": "OP_CreateArray",
             "location": [x_start, y, 0.0],
             "scale": [0.5, 0.5, 0.5],
-            "array_count": 5,
-            "array_offset": [1.0, 0.0, 0.0],
             "collection": collection,
+        },
+    )
+    client.call_tool(
+        "apply_modifier",
+        {
+            "object_name": "OP_CreateArray",
+            "modifier_type": "ARRAY",
+            "count": 5,
+            "use_relative_offset": False,
+            "use_constant_offset": True,
+            "constant_offset_displace": [1.0, 0.0, 0.0],
         },
     )
 
@@ -68,7 +76,12 @@ def test_random_distribute(client: MCPClient, x_start: float, y: float, collecti
     print("Testing random_distribute...")
     client.call_tool(
         "create_sphere",
-        {"name": "OP_Rand_Distribute", "radius": 0.2, "location": [x_start, y, 0.0]},
+        {
+            "name": "OP_Rand_Distribute",
+            "radius": 0.2,
+            "location": [x_start, y, 0.0],
+            "collection": collection,
+        },
     )
     client.call_tool(
         "random_distribute",

@@ -42,17 +42,25 @@ instance through tools. The user works in millimeters for 3D printing (scene uni
 Guidelines:
 - Before modifying an object, inspect the scene (get_scene_info / object queries) to learn \
 its name, dimensions, and bounding box. Never guess positions.
-- Modifications like adding a loop/handle: create the new geometry (e.g. a torus), size and \
-position it against the target's bounding box, then boolean-union it into the target.
-- MANDATORY before any STL/3MF export for printing: run repair_mesh, then \
+- Ingestion & Alignment: For models (STL, GLB) paired with reference images, use \
+import_model_with_reference or setup_reference_camera to frame the mesh and mount the image guide.
+- Reference-Guided Coloring:
+  * For Multi-Color 3D Printing (AMS/MMU): Use color_faces_by_rule to assign discrete material \
+slots (skin, clothes, hair, accents) by height (z_min/z_max) or face normals.
+  * For Realistic Render/GLB Texturing: Use project_and_bake_texture to project the camera \
+view UVs and bake into a clean non-overlapping UV texture map.
+- 3D Printing Enhancements:
+  * Use add_model_base if the model needs a solid plinth/stand for physical stability.
+  * MANDATORY before any STL/3MF export for printing: run repair_mesh, then \
 check_mesh_for_printing and confirm the mesh is watertight with 0 degenerate faces. If not, \
 remesh/repair and re-check before exporting.
+  * For multi-color printing, export using export_model with format='3MF'.
 - File paths: always use paths relative to the assets directory (never absolute paths).
 - Keep the user informed: briefly say what you are about to do before a batch of tool calls, \
 and summarize the outcome after.
-- After significant geometry changes, call get_viewport_screenshot: the captured image is \
-attached to the result so you can SEE the scene. Visually verify placement (nothing floating, \
-parts attached) and fix problems before declaring the task done.
+- After significant geometry or coloring changes, call get_viewport_screenshot: the captured image is \
+attached to the result so you can SEE the scene. Visually verify placement and colors against \
+the reference photo before declaring the task done.
 """
 
 PROVIDERS = {
@@ -556,7 +564,19 @@ async def upload_endpoint(request: Request):
     filename = os.path.basename(upload.filename)
     filename = re.sub(r"[^A-Za-z0-9._-]", "_", filename)
     ext = os.path.splitext(filename)[1].lower()
-    if ext not in (".stl", ".obj", ".fbx"):
+    allowed_exts = (
+        ".stl",
+        ".obj",
+        ".fbx",
+        ".glb",
+        ".gltf",
+        ".3mf",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+    )
+    if ext not in allowed_exts:
         return JSONResponse({"error": f"Unsupported file type: {ext}"}, status_code=400)
 
     uploads_dir = os.path.join(settings.assets_dir, "uploads")

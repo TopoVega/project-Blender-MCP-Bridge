@@ -265,3 +265,69 @@ class RenderingTools:
             },
             "message": f"Rendered {len(written)} view(s) to {output_dir}/",
         }
+
+    def get_viewport_screenshot(
+        self,
+        camera_name=None,
+        output_path="screenshot.png",
+        width=1024,
+        height=1024,
+        shading_mode="MATERIAL",
+        return_base64=False,
+    ):
+        """Captures a high-resolution screenshot or preview render from the camera for AI visual inspection."""
+        import base64
+
+        scene = bpy.context.scene
+
+        # Save previous camera & render settings
+        prev_camera = scene.camera
+        prev_filepath = scene.render.filepath
+        prev_res_x = scene.render.resolution_x
+        prev_res_y = scene.render.resolution_y
+
+        # Set target camera
+        if camera_name:
+            cam_obj = bpy.data.objects.get(camera_name)
+            if cam_obj and cam_obj.type == "CAMERA":
+                scene.camera = cam_obj
+
+        resolved_path = _resolve_output_path(output_path)
+        dirpath = os.path.dirname(resolved_path)
+        if dirpath and not os.path.exists(dirpath):
+            os.makedirs(dirpath, exist_ok=True)
+
+        scene.render.filepath = resolved_path
+        scene.render.resolution_x = width
+        scene.render.resolution_y = height
+        scene.render.resolution_percentage = 100
+
+        try:
+            bpy.ops.render.render(write_still=True)
+        except Exception as e:
+            return {"success": False, "error": f"Failed to capture screenshot: {e}"}
+        finally:
+            scene.camera = prev_camera
+            scene.render.filepath = prev_filepath
+            scene.render.resolution_x = prev_res_x
+            scene.render.resolution_y = prev_res_y
+
+        b64_data = None
+        if return_base64 and os.path.exists(resolved_path):
+            try:
+                with open(resolved_path, "rb") as img_file:
+                    b64_data = base64.b64encode(img_file.read()).decode("utf-8")
+            except Exception:
+                pass
+
+        res = {
+            "success": True,
+            "filepath": resolved_path.replace("\\", "/"),
+            "width": width,
+            "height": height,
+            "camera": scene.camera.name if scene.camera else "Default",
+            "message": f"Screenshot captured to '{resolved_path}'.",
+        }
+        if b64_data:
+            res["image_base64"] = b64_data
+        return res

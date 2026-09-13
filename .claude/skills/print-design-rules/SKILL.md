@@ -42,12 +42,14 @@ from pathlib import Path
 
 RULES = json.loads(Path("data/design-rules.json").read_text(encoding="utf-8"))["rules"]
 
-def design_rules(keyword="", topic="", measured_only=False, limit=20):
+def design_rules(keyword="", topic="", allow_defaults=False, limit=20):
     hits = [
         r for r in RULES
         if (not topic or r["topic"] == topic)
         and (not keyword or keyword.lower() in r["rule"].lower())
-        and (not measured_only or r["value_source"] == "source")
+        # Strict unless asked: most of the file is conventional practice,
+        # not a number any source stated.
+        and (allow_defaults or r["value_source"] == "source")
     ]
     hits.sort(key=lambda r: {"source": 0, "default": 1, "none": 2}[r["value_source"]])
     return hits[:limit]

@@ -190,6 +190,61 @@ class TestMissingExport:
         assert "print-kb export" in out["error"]
 
 
+class TestSchemaVersion:
+    """A print-kb schema bump must be noisy, not silent."""
+
+    def _load_with(self, monkeypatch, tmp_path, payload):
+        import blender_mcp_bridge.tools.design_rules as design_rules
+
+        path = tmp_path / "design-rules.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        monkeypatch.setenv("DESIGN_RULES_PATH", str(path))
+        monkeypatch.setattr(design_rules, "_cache", None)
+        monkeypatch.setattr(design_rules, "_cache_mtime", None)
+        return design_rules
+
+    def test_matching_version_is_silent(self, monkeypatch, tmp_path, caplog):
+        design_rules = self._load_with(monkeypatch, tmp_path, {"schema_version": 4, "rules": []})
+        with caplog.at_level("WARNING"):
+            design_rules.load_rules(force=True)
+        assert "schema_version" not in caplog.text
+
+    def test_older_version_warns_but_still_serves(self, monkeypatch, tmp_path, caplog):
+        design_rules = self._load_with(
+            monkeypatch,
+            tmp_path,
+            {"schema_version": 3, "rules": [{"rule": "r", "topic": "modeling"}]},
+        )
+        with caplog.at_level("WARNING"):
+            data = design_rules.load_rules(force=True)
+        assert "schema_version" in caplog.text
+        # Warned, not refused: the rules are still there.
+        assert len(data["rules"]) == 1
+
+    def test_absent_version_warns(self, monkeypatch, tmp_path, caplog):
+        design_rules = self._load_with(monkeypatch, tmp_path, {"rules": []})
+        with caplog.at_level("WARNING"):
+            design_rules.load_rules(force=True)
+        assert "schema_version" in caplog.text
+
+
+@needs_export
+class TestTopicsReportStrictReach:
+    """list_design_topics must not imply a default query returns every rule."""
+
+    def test_note_points_at_the_measured_column(self):
+        out = list_topics()
+        assert "allow_defaults" in out["note"]
+        assert "measured" in out["note"]
+
+    def test_topics_without_attested_values_are_named(self):
+        out = list_topics()
+        barren = [t["topic"] for t in out["topics"] if not t["measured"]]
+        assert out.get("no_attested_values", []) == barren
+        for topic in barren:
+            assert topic in out["note"]
+
+
 class TestBundledExport:
     """The wheel ships its own copy of the rules; it must not drift."""
 
@@ -203,3 +258,116 @@ class TestBundledExport:
         assert bundled.read_bytes() == source.read_bytes(), (
             "bundled design rules are stale; run scripts/sync_design_rules.py"
         )
+
+
+@needs_export
+class TestDefaultsAreOptIn:
+    """Conventional defaults must be asked for, not served by omission.
+
+    Most of the knowledge base carries a number nobody stated on camera -- it is
+    filled in from conventional FDM values. Useful, and the wrong thing to hand
+    a modelling agent as though it were measured. These pin the opt-in, and
+    especially the requirement that withholding is REPORTED: quietly returning a
+    shorter list would leave the agent unable to tell "no advice exists" from
+    "advice was hidden".
+    """
+
+    def test_query_is_strict_by_default(self):
+        out = query_rules(keyword="wall", limit=50)
+        assert out["rules"], "expected some attested wall rules"
+        assert all(r["value_source"] == "source" for r in out["rules"])
+
+    def test_query_reports_what_it_withheld(self):
+        out = query_rules(keyword="wall", limit=50)
+        assert out["withheld"] > 0
+        assert "allow_defaults=true" in out["note"]
+
+    def test_allow_defaults_includes_them(self):
+        strict = query_rules(keyword="wall", limit=200)
+        loose = query_rules(keyword="wall", limit=200, allow_defaults=True)
+        assert loose["matched"] > strict["matched"]
+        assert "withheld" not in loose
+
+    def test_check_design_is_strict_by_default(self):
+        out = check_design("a snap-fit lid with 2mm walls and pin joints", limit=50)
+        assert all(r["value_source"] == "source" for r in out["rules"])
+        assert out["withheld"] > 0
+
+    def test_check_design_allows_defaults_on_request(self):
+        out = check_design("a snap-fit lid with 2mm walls", limit=200, allow_defaults=True)
+        assert any(r["value_source"] != "source" for r in out["rules"])
+
+    def test_nothing_withheld_means_no_note(self):
+        """The note is a report of a cost, so it must not appear when free."""
+        out = query_rules(keyword="wall", limit=200, allow_defaults=True)
+        assert "withheld" not in out and "note" not in out
+
+
+@needs_export
+class TestLegacyMeasuredOnly:
+    """`measured_only` is the previous spelling and still has callers."""
+
+    def test_measured_only_true_still_restricts(self):
+        out = query_rules(keyword="wall", limit=200, measured_only=True)
+        assert all(r["value_source"] == "source" for r in out["rules"])
+
+    def test_measured_only_false_still_asks_for_defaults(self):
+        """The old spelling of "give me everything" must keep meaning that,
+        rather than being silently overridden by the new strict default."""
+        out = query_rules(keyword="wall", limit=200, measured_only=False)
+        assert any(r["value_source"] != "source" for r in out["rules"])
+
+    def test_omitting_it_entirely_is_strict(self):
+        """Absence is not consent: only an explicit measured_only=False asks
+        for defaults."""
+        out = DESIGN_RULE_HANDLERS["get_design_rules"]({"keyword": "wall", "limit": 200})
+        assert all(r["value_source"] == "source" for r in out["rules"])
+
+    def test_handler_honours_the_alias(self):
+        out = DESIGN_RULE_HANDLERS["get_design_rules"](
+            {"keyword": "wall", "limit": 200, "measured_only": False}
+        )
+        assert any(r["value_source"] != "source" for r in out["rules"])
+
+
+@needs_export
+class TestRuleIdentity:
+    """Schema 4 gives every rule an id that survives re-ingestion."""
+
+    def test_every_returned_rule_carries_an_id(self):
+        out = query_rules(limit=50, allow_defaults=True)
+        assert all(r.get("id") for r in out["rules"])
+
+    def test_id_is_stable_across_calls(self):
+        first = query_rules(keyword="wall", limit=5, allow_defaults=True)["rules"]
+        second = query_rules(keyword="wall", limit=5, allow_defaults=True)["rules"]
+        assert [r["id"] for r in first] == [r["id"] for r in second]
+
+
+class TestContestedRules:
+    """Disagreement between sources is signal and must reach the agent."""
+
+    def test_conflict_is_surfaced(self):
+        out = _present(
+            {
+                "id": "vid:abc",
+                "rule": "Use a 0.2mm clearance.",
+                "value_source": "source",
+                "source": {},
+                "conflicts_with": [
+                    {
+                        "id": "vid:def",
+                        "rule": "Use a 0.4mm clearance.",
+                        "reason": "different clearance for the same fit",
+                    }
+                ],
+            }
+        )
+        assert out["contested_by"][0]["id"] == "vid:def"
+        assert "contested" in out["contested_note"].lower()
+
+    def test_uncontested_rule_says_nothing(self):
+        out = _present(
+            {"id": "v:a", "rule": "r", "value_source": "source", "source": {}, "conflicts_with": []}
+        )
+        assert "contested_by" not in out and "contested_note" not in out

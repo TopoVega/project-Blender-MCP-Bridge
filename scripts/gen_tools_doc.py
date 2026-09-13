@@ -17,6 +17,7 @@ CATS = [
     ("Rendering", "blender_mcp_bridge.tools.rendering", "get_rendering_tools"),
     ("History / Undo", "blender_mcp_bridge.tools.history", "get_history_tools"),
     ("3D-Print Preparation", "blender_mcp_bridge.tools.printing", "get_printing_tools"),
+    ("Texturing & Multi-Color Painting", "blender_mcp_bridge.tools.texturing", "get_texturing_tools"),
     ("Sculpting", "blender_mcp_bridge.tools.sculpting", "get_sculpting_tools"),
     # Answered locally from data/design-rules.json, not forwarded to Blender.
     ("Design Rules", "blender_mcp_bridge.tools.design_rules", "get_design_rule_tools"),

@@ -1,6 +1,5 @@
 # blender_mcp_addon/tools/modeling/curves.py
 
-import fnmatch
 import math
 
 import bpy  # type: ignore
@@ -244,77 +243,4 @@ class ModelingCurves:
                 + (f", solid height {extrude}" if extrude else "")
                 + "."
             ),
-        }
-
-    def extract_sketch(self, pattern="*", include_handles=True, **kwargs):
-        """Dump sketch geometry (curve splines + grease pencil strokes) as JSON.
-
-        Coordinates are world-space (object transforms applied), so a sketch
-        drawn at true scale in a mm scene comes back in mm. Bezier control
-        points include handle positions/types when include_handles is True;
-        POLY/NURBS splines return plain point lists. Grease pencil strokes
-        return their (usually dense) sampled point lists — callers are
-        expected to simplify/fit those downstream.
-        """
-        objects = []
-        for obj in bpy.context.scene.objects:
-            if not fnmatch.fnmatch(obj.name, pattern):
-                continue
-            mw = obj.matrix_world
-
-            def w(co, mw=mw):  # bind per-object matrix (B023)
-                v = mw @ co.to_4d() if len(co) == 4 else mw @ co
-                return [round(v[0], 6), round(v[1], 6), round(v[2], 6)]
-
-            if obj.type == "CURVE":
-                splines = []
-                for sp in obj.data.splines:
-                    entry = {"spline_type": sp.type, "cyclic": bool(sp.use_cyclic_u)}
-                    if sp.type == "BEZIER":
-                        pts = []
-                        for bp in sp.bezier_points:
-                            p = {"co": w(bp.co)}
-                            if include_handles:
-                                p["handle_left"] = w(bp.handle_left)
-                                p["handle_right"] = w(bp.handle_right)
-                                p["handle_left_type"] = bp.handle_left_type
-                                p["handle_right_type"] = bp.handle_right_type
-                            pts.append(p)
-                        entry["points"] = pts
-                    else:
-                        entry["points"] = [{"co": w(p.co.to_3d())} for p in sp.points]
-                    splines.append(entry)
-                objects.append(
-                    {
-                        "name": obj.name,
-                        "type": "CURVE",
-                        "curve_dimensions": obj.data.dimensions,
-                        "splines": splines,
-                    }
-                )
-            elif obj.type in ("GPENCIL", "GREASEPENCIL"):
-                layers = []
-                for layer in obj.data.layers:
-                    frame = getattr(layer, "current_frame", None)
-                    if callable(frame):
-                        frame = frame()
-                    if frame is None:
-                        frame = getattr(layer, "active_frame", None)
-                    strokes = []
-                    if frame:
-                        drawing = getattr(frame, "drawing", None)
-                        if drawing is not None:  # Blender 4.3+ grease pencil v3
-                            for st in drawing.strokes:
-                                strokes.append({"points": [w(pt.position) for pt in st.points]})
-                        else:  # legacy GPENCIL — bpy has no stubs, frame.strokes is dynamic
-                            for st in frame.strokes:  # type: ignore[attr-defined]
-                                strokes.append({"points": [w(pt.co) for pt in st.points]})
-                    layers.append({"layer": layer.name, "strokes": strokes})
-                objects.append({"name": obj.name, "type": "GREASE_PENCIL", "layers": layers})
-
-        return {
-            "success": True,
-            "count": len(objects),
-            "objects": objects,
-            "message": f"Extracted {len(objects)} sketch object(s) matching '{pattern}'.",
         }
