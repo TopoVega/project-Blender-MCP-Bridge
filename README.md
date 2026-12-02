@@ -1,4 +1,6 @@
-# Blender MCP Bridge
+> **中文简介**：Blender MCP Bridge 把 Blender 接入 MCP 协议，让 AI Agent（Claude Desktop / Claude Code / n8n 等）用自然语言直接操控 Blender 完成建模、材质、渲染与导出；内置 98 个 MCP 工具与 760+ 条 3D 打印设计规则（检查模型能否打印）。本仓库为 seehiong/blender-mcp-bridge（MIT）的个人 fork。
+>
+> # Blender MCP Bridge
 
 Give an AI agent hands-on control of Blender: build geometry, apply materials,
 render, and check that a mesh is printable — 98 tools over the Model Context
